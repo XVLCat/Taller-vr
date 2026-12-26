@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Taller 3D VR — Cardboard / Heromask</title>
+
+  <!-- A-Frame 1.6.0 -->
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f8fafc;
+    }
+
+    /* Capçalera informativa discreta (s'amaga en mode VR) */
+    #hud-top {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      width: min(92vw, 520px);
+      padding: 10px 16px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      text-align: center;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    #hud-top h1 {
+      margin: 0 0 2px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: #f8fafc;
+    }
+
+    #hud-top p {
+      margin: 0;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      line-height: 1.3;
+    }
+
+    /* Botó principal gegant a la part inferior */
+    #vr-controls {
+      position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      width: min(94vw, 520px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #btn-enter-vr {
+      width: 100%;
+      min-height: 68px;
+      padding: 16px 24px;
+      border: none;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+      color: #ffffff;
+      font-size: clamp(1.15rem, 4.2vw, 1.45rem);
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      cursor: pointer;
+      box-shadow:
+        0 12px 28px rgba(14, 165, 233, 0.42),
+        0 0 0 2px rgba(255, 255, 255, 0.18) inset;
+      transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    #btn-enter-vr:hover {
+      filter: brightness(1.08);
+    }
+
+    #btn-enter-vr:active {
+      transform: scale(0.97);
+      box-shadow: 0 6px 16px rgba(14, 165, 233, 0.35);
+    }
+
+    #btn-enter-vr svg {
+      width: 30px;
+      height: 30px;
+      flex-shrink: 0;
+    }
+
+    #status-msg {
+      min-height: 18px;
+      font-size: 0.78rem;
+      color: #e2e8f0;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      text-align: center;
+    }
+
+    /* Botó discret per sortir del mode VR */
+    #btn-exit-vr {
+      display: none;
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      right: max(10px, env(safe-area-inset-right));
+      z-index: 40;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(15, 23, 42, 0.55);
+      color: #f8fafc;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+
+    /* Línia divisòria central subtil quan s'està en mode pantalla dividida */
+    #stereo-divider {
+      display: none;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.22);
+      z-index: 25;
+      pointer-events: none;
+    }
+
+    /* Estat actiu en VR */
+    body.in-vr #hud-top,
+    body.in-vr #vr-controls {
+      display: none !important;
+    }
+
+    body.in-vr #btn-exit-vr,
+    body.in-vr #stereo-divider {
+      display: block;
+    }
+
+    /* Avís de pantalla de càrrega */
+    .a-loader-title {
+      color: #f8fafc !important;
+    }
+  </style>
+
+  <script>
+    // =========================================================================
+    // Textures procedurals generades amb Canvas (sense fitxers externs)
+    // =========================================================================
+    function createWoodTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Base de fusta de faig/roure càlida
+      ctx.fillStyle = '#b98b5b';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Taulons horitzontals amb variació tonal subtil
+      const planks = 6;
+      const h = 512 / planks;
+      for (let i = 0; i < planks; i++) {
+        const shade = (i % 2 === 0 ? 1 : -1) * (4 + (i * 3) % 7);
+        ctx.fillStyle = `rgb(${185 + shade}, ${139 + shade}, ${91 + shade})`;
+        ctx.fillRect(0, i * h, 512, h);
+
+        // Vetes longitudinals
+        for (let y = i * h; y < (i + 1) * h; y += 3) {
+          const alpha = 0.04 + Math.random() * 0.08;
+          ctx.strokeStyle = Math.random() > 0.5
+            ? `rgba(92, 58, 28, ${alpha})`
+            : `rgba(225, 190, 145, ${alpha * 0.8})`;
+          ctx.lineWidth = 1 + Math.random() * 1.5;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          for (let x = 0; x <= 512; x += 32) {
+            ctx.lineTo(x, y + Math.sin(x * 0.02 + i * 2) * 1.6);
+          }
+          ctx.stroke();
+        }
+
+        // Línia d'unió entre taulons
+        ctx.strokeStyle = 'rgba(70, 44, 20, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, i * h);
+        ctx.lineTo(512, i * h);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 1);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createCuttingMatTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 384;
+      const ctx = canvas.getContext('2d');
+
+      // Estora tècnica verda-blavosa fosca
+      ctx.fillStyle = '#184e4a';
+      ctx.fillRect(0, 0, 512, 384);
+
+      // Quadrícula fina
+      ctx.strokeStyle = 'rgba(209, 250, 229, 0.22)';
+      ctx.lineWidth = 1;
+      for (let x = 16; x < 512; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, 16);
+        ctx.lineTo(x, 368);
+        ctx.stroke();
+      }
+      for (let y = 16; y < 384; y += 16) {
+        ctx.beginPath();
+        ctx.moveTo(16, y);
+        ctx.lineTo(496, y);
+        ctx.stroke();
+      }
+
+      // Quadrícula principal
+      ctx.strokeStyle = 'rgba(209, 250, 229, 0.55)';
+      ctx.lineWidth = 1.8;
+      for (let x = 16; x <= 496; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 16);
+        ctx.lineTo(x, 368);
+        ctx.stroke();
+      }
+      for (let y = 16; y <= 368; y += 64) {
+        ctx.beginPath();
+        ctx.moveTo(16, y);
+        ctx.lineTo(496, y);
+        ctx.stroke();
+      }
+
+      // Marc exterior
+      ctx.strokeStyle = 'rgba(236, 253, 245, 0.8)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(16, 16, 480, 352);
+
+      // Regle inferior
+      ctx.fillStyle = 'rgba(236, 253, 245, 0.85)';
+      ctx.font = 'bold 12px monospace';
+      for (let i = 0; i <= 7; i++) {
+        ctx.fillText(String(i * 10), 16 + i * 64 - (i > 0 ? 6 : 0), 360);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createFloorTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Textura de formigó industrial suau
+      for (let i = 0; i < 4500; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const v = 45 + Math.floor(Math.random() * 25);
+        ctx.fillStyle = `rgba(${v}, ${v + 8}, ${v + 18}, 0.25)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      // Juntes de lloses
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, 256, 256);
+      ctx.strokeRect(256, 0, 256, 256);
+      ctx.strokeRect(0, 256, 256, 256);
+      ctx.strokeRect(256, 256, 256, 256);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(8, 8);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // =========================================================================
+    // Components personalitzats d'A-Frame per a materials i geometria tècnica
+    // =========================================================================
+
+    function applyProceduralMaterial(el, createMat) {
+      const apply = function () {
+        const mesh = el.getObject3D('mesh');
+        if (!mesh) return false;
+        mesh.material = createMat();
+        return true;
+      };
+      if (!apply()) {
+        el.addEventListener('object3dset', function onSet(e) {
+          if (e.detail.type === 'mesh' && apply()) {
+            el.removeEventListener('object3dset', onSet);
+          }
+        });
+      }
+    }
+
+    // Aplica textura procedural de fusta
+    AFRAME.registerComponent('wood-material', {
+      init: function () {
+        applyProceduralMaterial(this.el, function () {
+          return new THREE.MeshStandardMaterial({
+            map: createWoodTexture(),
+            roughness: 0.62,
+            metalness: 0.05
+          });
+        });
+      }
+    });
+
+    // Aplica textura procedural d'estora de tall
+    AFRAME.registerComponent('cutting-mat-material', {
+      init: function () {
+        applyProceduralMaterial(this.el, function () {
+          return new THREE.MeshStandardMaterial({
+            map: createCuttingMatTexture(),
+            roughness: 0.85,
+            metalness: 0.02
+          });
+        });
+      }
+    });
+
+    // Aplica textura procedural de terra de taller
+    AFRAME.registerComponent('floor-material', {
+      init: function () {
+        applyProceduralMaterial(this.el, function () {
+          return new THREE.MeshStandardMaterial({
+            map: createFloorTexture(),
+            roughness: 0.88,
+            metalness: 0.08
+          });
+        });
+      }
+    });
+
+    // Figura 1: Engranatge recte procedural real (ExtrudeGeometry)
+    AFRAME.registerComponent('technical-gear', {
+      schema: {
+        teeth: { type: 'int', default: 14 },
+        outerRadius: { type: 'number', default: 0.22 },
+        rootRadius: { type: 'number', default: 0.165 },
+        boreRadius: { type: 'number', default: 0.048 },
+        thickness: { type: 'number', default: 0.055 },
+        color: { type: 'color', default: '#d4a03e' }
+      },
+      init: function () {
+        const d = this.data;
+        const shape = new THREE.Shape();
+        const step = (Math.PI * 2) / d.teeth;
+
+        for (let i = 0; i < d.teeth; i++) {
+          const a0 = i * step;
+          const a1 = a0 + step * 0.18;
+          const a2 = a0 + step * 0.32;
+          const a3 = a0 + step * 0.56;
+          const a4 = a0 + step * 0.70;
+
+          const p0x = Math.cos(a0) * d.rootRadius;
+          const p0y = Math.sin(a0) * d.rootRadius;
+          if (i === 0) shape.moveTo(p0x, p0y);
+          else shape.lineTo(p0x, p0y);
+
+          shape.lineTo(Math.cos(a1) * d.rootRadius, Math.sin(a1) * d.rootRadius);
+          shape.lineTo(Math.cos(a2) * d.outerRadius, Math.sin(a2) * d.outerRadius);
+          shape.lineTo(Math.cos(a3) * d.outerRadius, Math.sin(a3) * d.outerRadius);
+          shape.lineTo(Math.cos(a4) * d.rootRadius, Math.sin(a4) * d.rootRadius);
+        }
+        shape.closePath();
+
+        // Forat central de l'eix
+        const boreHole = new THREE.Path();
+        boreHole.absarc(0, 0, d.boreRadius, 0, Math.PI * 2, true);
+        shape.holes.push(boreHole);
+
+        // 5 forats d'alleugeriment
+        const lightenCount = 5;
+        const lightenDist = (d.rootRadius + d.boreRadius) * 0.52;
+        const lightenR = 0.025;
+        for (let i = 0; i < lightenCount; i++) {
+          const ang = (i / lightenCount) * Math.PI * 2;
+          const h = new THREE.Path();
+          h.absarc(
+            Math.cos(ang) * lightenDist,
+            Math.sin(ang) * lightenDist,
+            lightenR,
+            0,
+            Math.PI * 2,
+            true
+          );
+          shape.holes.push(h);
+        }
+
+        const extrudeSettings = {
+          depth: d.thickness,
+          bevelEnabled: true,
+          bevelSegments: 2,
+          steps: 1,
+          bevelSize: 0.004,
+          bevelThickness: 0.004
+        };
+
+        const geometry = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+        geometry.center();
+
+        const material = new THREE.MeshStandardMaterial({
+          color: d.color,
+          metalness: 0.82,
+          roughness: 0.28
+        });
+
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        this.el.setObject3D('mesh', mesh);
+      }
+    });
+
+    // Figura 2: Cilindre tècnic mecanitzat (LatheGeometry amb esglaó i xamfrà)
+    AFRAME.registerComponent('machined-cylinder', {
+      init: function () {
+        const pts = [
+          new THREE.Vector2(0.045, 0.0),
+          new THREE.Vector2(0.145, 0.0),
+          new THREE.Vector2(0.155, 0.012),
+          new THREE.Vector2(0.155, 0.055),
+          new THREE.Vector2(0.142, 0.068),
+          new THREE.Vector2(0.112, 0.068),
+          new THREE.Vector2(0.112, 0.22),
+          new THREE.Vector2(0.125, 0.232),
+          new THREE.Vector2(0.125, 0.275),
+          new THREE.Vector2(0.112, 0.29),
+          new THREE.Vector2(0.058, 0.29),
+          new THREE.Vector2(0.045, 0.275),
+          new THREE.Vector2(0.045, 0.0)
+        ];
+
+        const geom = new THREE.LatheGeometry(pts, 48);
+        const mat = new THREE.MeshStandardMaterial({
+          color: '#38bdf8',
+          metalness: 0.72,
+          roughness: 0.24
+        });
+
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.el.setObject3D('mesh', mesh);
+      }
+    });
+  </script>
+</head>
+<body>
+  <!-- Informació discreta abans d'entrar en VR -->
+  <div id="hud-top">
+    <h1>Taller 3D en Realitat Virtual</h1>
+    <p>Col·loca el mòbil en horitzontal dins les ulleres Cardboard / Heromask i gira el cap per explorar la taula.</p>
+  </div>
+
+  <!-- Línia central de referència en pantalla dividida -->
+  <div id="stereo-divider" aria-hidden="true"></div>
+
+  <!-- Botó discret per sortir del mode VR -->
+  <button id="btn-exit-vr" type="button" aria-label="Sortir del mode VR">✕ Sortir VR</button>
+
+  <!-- Escena A-Frame -->
+  <a-scene
+    id="vr-scene"
+    background="color: #1e293b"
+    fog="type: exponential; color: #1e293b; density: 0.055"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false"
+    renderer="antialias: true; colorManagement: true;"
+    shadow="type: pcfsoft"
+  >
+    <!-- Càmera amb suport per al giroscopi del mòbil (magic window + VR stereo) -->
+    <a-entity id="camera-rig" position="0 1.48 1.55">
+      <a-camera
+        id="main-camera"
+        fov="70"
+        look-controls="magicWindowTrackingEnabled: true; touchEnabled: true; mouseEnabled: true"
+        wasd-controls="enabled: false"
+        position="0 0 0"
+      >
+        <!-- Retícula central molt suau per orientar la mirada en VR -->
+        <a-ring
+          radius-inner="0.004"
+          radius-outer="0.008"
+          position="0 0 -1"
+          material="color: #e2e8f0; opacity: 0.35; shader: flat"
+        ></a-ring>
+      </a-camera>
+    </a-entity>
+
+    <!-- ================= IL·LUMINACIÓ ================= -->
+    <!-- Llum hemisfèrica (cel fred + rebot càlid del taller) -->
+    <a-entity light="type: hemisphere; color: #e0f2fe; groundColor: #785a3d; intensity: 0.78"></a-entity>
+
+    <!-- Llum ambient suau per evitar ombres negres -->
+    <a-entity light="type: ambient; color: #ffffff; intensity: 0.35"></a-entity>
+
+    <!-- Llum principal zenital amb ombres suaus sobre la taula -->
+    <a-entity
+      light="type: directional; color: #fff7ed; intensity: 1.45; castShadow: true; shadowMapWidth: 1024; shadowMapHeight: 1024; shadowCameraLeft: -2.2; shadowCameraRight: 2.2; shadowCameraTop: 2.2; shadowCameraBottom: -2.2; shadowCameraNear: 0.5; shadowCameraFar: 8; shadowBias: -0.0005"
+      position="1.2 3.2 1.6"
+    ></a-entity>
+
+    <!-- Llum de contorn freda per destacar les arestes metàl·liques -->
+    <a-entity
+      light="type: point; color: #7dd3fc; intensity: 0.9; distance: 7; decay: 2"
+      position="-1.8 2.1 -0.6"
+    ></a-entity>
+
+    <!-- Llum càlida frontal dreta -->
+    <a-entity
+      light="type: point; color: #fed7aa; intensity: 0.7; distance: 6; decay: 2"
+      position="1.8 1.9 1.2"
+    ></a-entity>
+
+    <!-- ================= ENTORN DEL TALLER ================= -->
+    <!-- Terra de formigó -->
+    <a-plane
+      position="0 0 0"
+      rotation="-90 0 0"
+      width="16"
+      height="16"
+      floor-material
+      shadow="receive: true"
+    ></a-plane>
+
+    <!-- Paret del fons i laterals suaus -->
+    <a-plane position="0 2.5 -3.6" width="12" height="5" color="#243247" material="roughness: 0.95"></a-plane>
+    <a-plane position="-4.5 2.5 0" rotation="0 90 0" width="10" height="5" color="#1f2c3f" material="roughness: 0.95"></a-plane>
+    <a-plane position="4.5 2.5 0" rotation="0 -90 0" width="10" height="5" color="#1f2c3f" material="roughness: 0.95"></a-plane>
+
+    <!-- Sòcol metàl·lic fosc -->
+    <a-box position="0 0.08 -3.56" width="12" height="0.16" depth="0.06" color="#0f172a"></a-box>
+
+    <!-- Tauler perforat (pegboard) decoratiu a la paret del fons -->
+    <a-box position="0 1.85 -3.52" width="2.6" height="0.95" depth="0.04" color="#334155" material="roughness: 0.7; metalness: 0.2"></a-box>
+    <a-box position="0 2.34 -3.49" width="2.66" height="0.05" depth="0.06" color="#0f172a"></a-box>
+    <a-box position="0 1.36 -3.49" width="2.66" height="0.05" depth="0.06" color="#0f172a"></a-box>
+
+    <!-- Làmpada penjant industrial sobre la taula -->
+    <a-entity position="0 2.55 0">
+      <a-cylinder radius="0.012" height="1.2" position="0 0.6 0" color="#0f172a"></a-cylinder>
+      <a-box width="1.5" height="0.07" depth="0.24" color="#1e293b" material="metalness: 0.6; roughness: 0.4"></a-box>
+      <a-plane
+        position="0 -0.038 0"
+        rotation="90 0 0"
+        width="1.38"
+        height="0.16"
+        material="color: #fffbeb; emissive: #fef3c7; emissiveIntensity: 1.4; shader: flat"
+      ></a-plane>
+    </a-entity>
+
+    <!-- ================= TAULA DE TALLER ================= -->
+    <a-entity id="workbench" position="0 0 0">
+      <!-- Sobre de fusta gruixut (altura superior a y = 0.90) -->
+      <a-box
+        position="0 0.86 0"
+        width="2.10"
+        height="0.08"
+        depth="1.05"
+        wood-material
+        shadow="cast: true; receive: true"
+      ></a-box>
+
+      <!-- Vora protectora metàl·lica frontal -->
+      <a-box position="0 0.86 0.53" width="2.12" height="0.082" depth="0.02" color="#334155" material="metalness: 0.6; roughness: 0.4"></a-box>
+
+      <!-- Estora tècnica de tall al centre (y = 0.903) -->
+      <a-box
+        position="0 0.903 0.04"
+        width="1.45"
+        height="0.006"
+        depth="0.72"
+        cutting-mat-material
+        shadow="receive: true"
+      ></a-box>
+
+      <!-- 4 potes d'acer -->
+      <a-box position="-0.95 0.41 -0.43" width="0.08" height="0.82" depth="0.08" color="#1e293b" material="metalness: 0.7; roughness: 0.45" shadow="cast: true"></a-box>
+      <a-box position="0.95 0.41 -0.43" width="0.08" height="0.82" depth="0.08" color="#1e293b" material="metalness: 0.7; roughness: 0.45" shadow="cast: true"></a-box>
+      <a-box position="-0.95 0.41 0.43" width="0.08" height="0.82" depth="0.08" color="#1e293b" material="metalness: 0.7; roughness: 0.45" shadow="cast: true"></a-box>
+      <a-box position="0.95 0.41 0.43" width="0.08" height="0.82" depth="0.08" color="#1e293b" material="metalness: 0.7; roughness: 0.45" shadow="cast: true"></a-box>
+
+      <!-- Travessers inferiors de reforç -->
+      <a-box position="0 0.22 -0.43" width="1.86" height="0.05" depth="0.05" color="#0f172a" material="metalness: 0.7; roughness: 0.4"></a-box>
+      <a-box position="-0.95 0.22 0" width="0.05" height="0.05" depth="0.86" color="#0f172a" material="metalness: 0.7; roughness: 0.4"></a-box>
+      <a-box position="0.95 0.22 0" width="0.05" height="0.05" depth="0.86" color="#0f172a" material="metalness: 0.7; roughness: 0.4"></a-box>
+      <a-box position="0 0.22 0.25" width="1.86" height="0.04" depth="0.04" color="#0f172a" material="metalness: 0.7; roughness: 0.4"></a-box>
+
+      <!-- Prestatge inferior -->
+      <a-box position="0 0.25 -0.09" width="1.84" height="0.03" depth="0.68" color="#475569" material="roughness: 0.8" shadow="receive: true"></a-box>
+    </a-entity>
+
+    <!-- ================= 3 FIGURES GEOMÈTRIQUES TÈCNIQUES ================= -->
+
+    <!-- 1) ENGRANATGE (Esquerra) -->
+    <a-entity id="figure-gear" position="-0.50 0.906 0.05">
+      <!-- Base / suport vertical per mostrar l'engranatge de cara -->
+      <a-box position="0 0.015 0" width="0.22" height="0.03" depth="0.14" color="#1e293b" material="metalness: 0.7; roughness: 0.4" shadow="cast: true; receive: true"></a-box>
+      <a-cylinder position="0 0.19 -0.025" rotation="90 0 0" radius="0.035" height="0.09" color="#64748b" material="metalness: 0.85; roughness: 0.25" shadow="cast: true"></a-cylinder>
+      <a-box position="0 0.10 -0.035" width="0.08" height="0.18" depth="0.03" color="#334155" material="metalness: 0.7; roughness: 0.4" shadow="cast: true"></a-box>
+
+      <!-- Engranatge dentat amb rotació suau -->
+      <a-entity
+        technical-gear="teeth: 14; outerRadius: 0.21; rootRadius: 0.16; boreRadius: 0.038; thickness: 0.05; color: #eab308"
+        position="0 0.22 0.02"
+        animation="property: rotation; to: 0 0 360; loop: true; dur: 12000; easing: linear"
+      ></a-entity>
+
+      <!-- Tapa de l'eix central -->
+      <a-cylinder position="0 0.22 0.03" rotation="90 0 0" radius="0.028" height="0.075" color="#cbd5e1" material="metalness: 0.9; roughness: 0.18"></a-cylinder>
+
+      <!-- Etiqueta sobre l'estora -->
+      <a-text
+        value="ENGRANATGE"
+        position="0 0.008 0.20"
+        rotation="-90 0 0"
+        align="center"
+        color="#e2e8f0"
+        width="1.05"
+      ></a-text>
+    </a-entity>
+
+    <!-- 2) CILINDRE TÈCNIC MECANITZAT (Centre) -->
+    <a-entity id="figure-cylinder" position="0 0.906 -0.02">
+      <!-- Cilindre principal fet amb LatheGeometry -->
+      <a-entity machined-cylinder position="0 0 0"></a-entity>
+
+      <!-- Anella de contrast metàl·lica -->
+      <a-torus
+        position="0 0.145 0"
+        rotation="90 0 0"
+        radius="0.114"
+        radius-tubular="0.009"
+        color="#e2e8f0"
+        material="metalness: 0.9; roughness: 0.2"
+        shadow="cast: true"
+      ></a-torus>
+
+      <!-- Etiqueta sobre l'estora -->
+      <a-text
+        value="CILINDRE"
+        position="0 0.008 0.27"
+        rotation="-90 0 0"
+        align="center"
+        color="#e2e8f0"
+        width="1.05"
+      ></a-text>
+    </a-entity>
+
+    <!-- 3) BLOC MECÀNIC (Dreta) -->
+    <a-entity id="figure-block" position="0.50 0.906 0.05" rotation="0 -24 0">
+      <!-- Cos principal del bloc -->
+      <a-box
+        position="0 0.095 0"
+        width="0.28"
+        height="0.19"
+        depth="0.22"
+        color="#f97316"
+        material="metalness: 0.35; roughness: 0.42"
+        shadow="cast: true; receive: true"
+      ></a-box>
+
+      <!-- Placa superior mecanitzada d'acer -->
+      <a-box
+        position="0 0.195 0"
+        width="0.24"
+        height="0.018"
+        depth="0.18"
+        color="#cbd5e1"
+        material="metalness: 0.85; roughness: 0.24"
+        shadow="cast: true; receive: true"
+      ></a-box>
+
+      <!-- Ranura / cavitat superior -->
+      <a-box
+        position="0 0.205 0"
+        width="0.14"
+        height="0.012"
+        depth="0.08"
+        color="#1e293b"
+        material="metalness: 0.6; roughness: 0.5"
+      ></a-box>
+
+      <!-- 4 cargols Allen a les cantonades -->
+      <a-cylinder position="-0.095 0.211 -0.065" radius="0.014" height="0.016" color="#475569" material="metalness: 0.9; roughness: 0.2"></a-cylinder>
+      <a-cylinder position="0.095 0.211 -0.065" radius="0.014" height="0.016" color="#475569" material="metalness: 0.9; roughness: 0.2"></a-cylinder>
+      <a-cylinder position="-0.095 0.211 0.065" radius="0.014" height="0.016" color="#475569" material="metalness: 0.9; roughness: 0.2"></a-cylinder>
+      <a-cylinder position="0.095 0.211 0.065" radius="0.014" height="0.016" color="#475569" material="metalness: 0.9; roughness: 0.2"></a-cylinder>
+
+      <!-- Boss lateral frontal -->
+      <a-cylinder
+        position="0 0.095 0.112"
+        rotation="90 0 0"
+        radius="0.052"
+        height="0.028"
+        color="#94a3b8"
+        material="metalness: 0.85; roughness: 0.25"
+        shadow="cast: true"
+      ></a-cylinder>
+      <a-cylinder
+        position="0 0.095 0.125"
+        rotation="90 0 0"
+        radius="0.026"
+        height="0.012"
+        color="#0f172a"
+        material="roughness: 0.8"
+      ></a-cylinder>
+
+      <!-- Etiqueta sobre l'estora -->
+      <a-text
+        value="BLOC"
+        position="0 0.008 0.20"
+        rotation="-90 0 0"
+        align="center"
+        color="#e2e8f0"
+        width="1.05"
+      ></a-text>
+    </a-entity>
+  </a-scene>
+
+  <!-- Botó gran inferior "Activar Mode VR" -->
+  <div id="vr-controls">
+    <button id="btn-enter-vr" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="6" width="20" height="12" rx="3"></rect>
+        <circle cx="8" cy="12" r="2.2"></circle>
+        <circle cx="16" cy="12" r="2.2"></circle>
+        <path d="M10.5 18l1.5-2 1.5 2"></path>
+      </svg>
+      <span>Activar Mode VR</span>
+    </button>
+    <div id="status-msg" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    (function () {
+      const scene = document.getElementById('vr-scene');
+      const btnEnter = document.getElementById('btn-enter-vr');
+      const btnExit = document.getElementById('btn-exit-vr');
+      const statusMsg = document.getElementById('status-msg');
+
+      function setStatus(text) {
+        statusMsg.textContent = text;
+      }
+
+      // Demana permís del giroscopi en iOS 13+ (ha de fer-se dins d'un clic)
+      async function requestGyroPermission() {
+        if (
+          typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function'
+        ) {
+          try {
+            const state = await DeviceOrientationEvent.requestPermission();
+            if (state !== 'granted') {
+              setStatus('Permís de giroscopi denegat. Pots moure la càmera amb el dit.');
+              return false;
+            }
+          } catch (err) {
+            setStatus('No s’ha pogut activar el giroscopi en aquest navegador.');
+            return false;
+          }
+        }
+        return true;
+      }
+
+      // Demana pantalla completa i bloqueig en horitzontal si el dispositiu ho permet
+      async function requestFullscreenAndLandscape() {
+        const el = document.documentElement;
+        try {
+          if (!document.fullscreenElement && el.requestFullscreen) {
+            await el.requestFullscreen();
+          } else if (!document.webkitFullscreenElement && el.webkitRequestFullscreen) {
+            el.webkitRequestFullscreen();
+          }
+        } catch (err) {
+          // Alguns navegadors ho ignoren en mode VR natiu
+        }
+
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock('landscape');
+          }
+        } catch (err) {
+          // Opcional: si falla, l'usuari només ha de girar el mòbil
+        }
+      }
+
+      btnEnter.addEventListener('click', async function () {
+        setStatus('Preparant mode estereoscòpic...');
+        await requestGyroPermission();
+        await requestFullscreenAndLandscape();
+
+        if (!scene.hasLoaded) {
+          await new Promise((resolve) => scene.addEventListener('loaded', resolve, { once: true }));
+        }
+
+        try {
+          await scene.enterVR();
+          document.body.classList.add('in-vr');
+          setStatus('');
+        } catch (err) {
+          setStatus('Activa HTTPS o obre-ho des del mòbil per al mode VR complet.');
+        }
+      });
+
+      btnExit.addEventListener('click', function () {
+        try {
+          if (scene.is('vr-mode')) {
+            scene.exitVR();
+          }
+        } catch (err) {
+          // Ignora errors de sortida
+        }
+
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(function () {});
+        }
+        if (screen.orientation && screen.orientation.unlock) {
+          try {
+            screen.orientation.unlock();
+          } catch (err) {}
+        }
+
+        document.body.classList.remove('in-vr');
+      });
+
+      scene.addEventListener('enter-vr', function () {
+        document.body.classList.add('in-vr');
+        setStatus('');
+      });
+
+      scene.addEventListener('exit-vr', function () {
+        document.body.classList.remove('in-vr');
+      });
+    })();
+  </script>
+</body>
+</html>
